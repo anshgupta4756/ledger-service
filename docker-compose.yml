@@ -1,0 +1,79 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: ledger-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ledger}
+      POSTGRES_USER: ${POSTGRES_USER:-ledger}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ledger}
+    ports:
+      - "5433:5432"
+    volumes:
+      - ledger-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: ledger-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${LEDGER_RABBITMQ_USER:-ledger}
+      RABBITMQ_DEFAULT_PASS: ${LEDGER_RABBITMQ_PASSWORD:-ledger}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ledger-service:local
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ledger
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-ledger}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-ledger}
+      LEDGER_WEBHOOK_SECRET: ${LEDGER_WEBHOOK_SECRET:-local-webhook-secret-change-me}
+      LEDGER_JWT_SECRET: ${LEDGER_JWT_SECRET:-bGVkZ2VyLWRldmVsb3BtZW50LWtleS1mb3ItbG9jYWwtb25seS0zMi1ieXRlcyE=}
+      LEDGER_RABBITMQ_HOST: rabbitmq
+      LEDGER_RABBITMQ_USER: ${LEDGER_RABBITMQ_USER:-ledger}
+      LEDGER_RABBITMQ_PASSWORD: ${LEDGER_RABBITMQ_PASSWORD:-ledger}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080}
+    image: ledger-service-frontend:local
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  ledger-data:
+  rabbitmq-data:
+    driver: local

@@ -1,0 +1,11 @@
+.git
+.github
+target
+frontend/node_modules
+frontend/dist
+.env
+.env.*
+!.env.example
+demo-credentials.env
+performance-summary.json
+**/.DS_Store
